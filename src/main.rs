@@ -3,6 +3,7 @@ use crossterm::event::KeyCode;
 use crossterm::terminal::{self, EnterAlternateScreen, LeaveAlternateScreen};
 use crossterm::{event, ExecutableCommand};
 use invader::frame::Drawable;
+use invader::invaders::Invaders;
 use invader::player::Player;
 use invader::{frame, render};
 use rusty_audio::Audio;
@@ -43,6 +44,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // initializtion
     let mut player = Player::new();
     let mut instant = Instant::now();
+    let mut invaders = Invaders::new();
 
     // game loop
     'gameloop: loop {
@@ -73,9 +75,15 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         // update
         player.update(delta);
+        if invaders.update(delta) {
+            audio.play("move");
+        }
 
         // draw and render
-        player.draw(&mut curr_frame);
+        let drawables: Vec<&dyn Drawable> = vec![&player, &invaders];
+        for drawable in drawables {
+            drawable.draw(&mut curr_frame);
+        }
         let _ = render_tx.send(curr_frame);
         thread::sleep(Duration::from_millis(1));
     }
