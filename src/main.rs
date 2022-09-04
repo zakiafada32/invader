@@ -8,7 +8,7 @@ use invader::{frame, render};
 use rusty_audio::Audio;
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{error::Error, io};
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -40,12 +40,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     });
 
-    // player
+    // initializtion
     let mut player = Player::new();
+    let mut instant = Instant::now();
 
     // game loop
     'gameloop: loop {
         // per frame init
+        let delta = instant.elapsed();
+        instant = Instant::now();
         let mut curr_frame = frame::new_frame();
 
         // input
@@ -54,6 +57,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                 match key.code {
                     KeyCode::Left => player.move_left(),
                     KeyCode::Right => player.move_right(),
+                    KeyCode::Char(' ') | KeyCode::Enter => {
+                        if player.shoot() {
+                            audio.play("pew");
+                        }
+                    }
                     KeyCode::Char('q') | KeyCode::Esc => {
                         audio.play("lose");
                         break 'gameloop;
@@ -62,6 +70,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
         }
+
+        // update
+        player.update(delta);
 
         // draw and render
         player.draw(&mut curr_frame);
