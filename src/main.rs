@@ -4,7 +4,10 @@ use crossterm::terminal::{self, EnterAlternateScreen, LeaveAlternateScreen};
 use crossterm::{event, ExecutableCommand};
 use invader::frame::Drawable;
 use invader::invaders::Invaders;
+use invader::level::Level;
+use invader::menu::Menu;
 use invader::player::Player;
+use invader::score::Score;
 use invader::{frame, render};
 use rusty_audio::Audio;
 use std::sync::mpsc;
@@ -15,12 +18,10 @@ use std::{error::Error, io};
 fn main() -> Result<(), Box<dyn Error>> {
     // audio
     let mut audio = Audio::new();
-    audio.add("explode", "sounds/explode.wav");
-    audio.add("lose", "sounds/lose.wav");
-    audio.add("move", "sounds/move.wav");
-    audio.add("pew", "sounds/pew.wav");
-    audio.add("startup", "sounds/startup.wav");
-    audio.add("win", "sounds/win.wav");
+    for item in &["explode", "lose", "move", "pew", "startup", "win"] {
+        audio.add(item, &format!("sounds/{}.wav", item));
+    }
+
     audio.play("startup");
 
     // terminal
@@ -32,19 +33,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     // render loop in a seperate thread
     let (render_tx, render_rx) = mpsc::channel();
     let render_handle = thread::spawn(move || {
-        let mut last_frame = frame::new_frame();
-        let mut stdout = io::stdout();
-        render::render(&mut stdout, &last_frame, &last_frame, true);
-        while let Ok(curr_frame) = render_rx.recv() {
-            render::render(&mut stdout, &last_frame, &curr_frame, false);
-            last_frame = curr_frame;
-        }
+        render_screen(render_rx);
     });
 
     // initializtion
     let mut player = Player::new();
     let mut instant = Instant::now();
     let mut invaders = Invaders::new();
+    let mut score = Score::new();
+    let mut menu = Menu::new();
+    let mut in_menu = true;
+    let mut level = Level::new();
 
     // game loop
     'gameloop: loop {
@@ -53,7 +52,33 @@ fn main() -> Result<(), Box<dyn Error>> {
         instant = Instant::now();
         let mut curr_frame = frame::new_frame();
 
-        // input
+        if in_menu {
+            // input handler for the menu
+            while event::poll(Duration::default())? {
+                if let event::Event::Key(key) = event::read()? {
+                    match key.code {
+                        KeyCode::Up => menu.change_option(true),
+                        KeyCode::Down => menu.change_option(false),
+                        KeyCode::Char(' ') | KeyCode::Enter => {
+                            if menu.selection == 0 {
+                                in_menu = false;
+                            } else {
+                                break 'gameloop;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+
+            menu.draw(&mut curr_frame);
+
+            let _ = render_tx.send(curr_frame);
+            thread::sleep(Duration::from_millis(1));
+            continue;
+        }
+
+        // input handler for the game
         while event::poll(Duration::default())? {
             if let event::Event::Key(key) = event::read()? {
                 match key.code {
@@ -66,7 +91,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     }
                     KeyCode::Char('q') | KeyCode::Esc => {
                         audio.play("lose");
-                        break 'gameloop;
+                        reset_game(&mut in_menu, &mut player, &mut invaders)
                     }
                     _ => {}
                 }
@@ -79,25 +104,31 @@ fn main() -> Result<(), Box<dyn Error>> {
             audio.play("move");
         }
 
-        if player.detect_hits(&mut invaders) {
+        let hits = player.detect_hits(&mut invaders);
+        if hits > 0 {
             audio.play("explode");
+            score.add_points(hits);
         }
 
         // draw and render
-        let drawables: Vec<&dyn Drawable> = vec![&player, &invaders];
+        let drawables: Vec<&dyn Drawable> = vec![&player, &invaders, &score, &level];
         for drawable in drawables {
             drawable.draw(&mut curr_frame);
         }
+
         let _ = render_tx.send(curr_frame);
         thread::sleep(Duration::from_millis(1));
 
         // win or lose
         if invaders.all_killed() {
-            audio.play("win");
-            break 'gameloop;
+            if level.increment_level() {
+                audio.play("win");
+                break 'gameloop;
+            }
+            invaders = Invaders::new();
         } else if invaders.reached_bottom() {
             audio.play("lose");
-            break 'gameloop;
+            reset_game(&mut in_menu, &mut player, &mut invaders)
         }
     }
 
@@ -109,4 +140,20 @@ fn main() -> Result<(), Box<dyn Error>> {
     stdout.execute(LeaveAlternateScreen)?;
     terminal::disable_raw_mode()?;
     Ok(())
+}
+
+fn render_screen(render_rx: mpsc::Receiver<frame::Frame>) {
+    let mut last_frame = frame::new_frame();
+    let mut stdout = io::stdout();
+    render::render(&mut stdout, &last_frame, &last_frame, true);
+    while let Ok(curr_frame) = render_rx.recv() {
+        render::render(&mut stdout, &last_frame, &curr_frame, false);
+        last_frame = curr_frame;
+    }
+}
+
+fn reset_game(in_menu: &mut bool, player: &mut Player, invaders: &mut Invaders) {
+    *in_menu = true;
+    *player = Player::new();
+    *invaders = Invaders::new();
 }

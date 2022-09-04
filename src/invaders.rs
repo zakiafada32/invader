@@ -1,19 +1,20 @@
-use rusty_time::timer::Timer;
-use std::cmp::max;
-use std::time::Duration;
-
 use crate::{
     frame::{Drawable, Frame},
     NUM_COLS, NUM_ROWS,
 };
+use rusty_time::timer::Timer;
+use std::cmp::max;
+use std::time::Duration;
 
 pub struct Invader {
     pub x: usize,
     pub y: usize,
+    points: u16,
 }
 
 pub struct Invaders {
     pub army: Vec<Invader>,
+    pub total_count: usize,
     move_timer: Timer,
     direction: i32,
 }
@@ -30,12 +31,14 @@ impl Invaders {
                     && (x % 2 == 0)
                     && (y % 2 == 0)
                 {
-                    army.push(Invader { x, y });
+                    army.push(Invader { x, y, points: 1 });
                 }
             }
         }
+        let total_count = army.len();
         Self {
             army,
+            total_count,
             move_timer: Timer::from_millis(2000),
             direction: 1,
         }
@@ -47,13 +50,13 @@ impl Invaders {
             self.move_timer.reset();
             let mut downward = false;
             if self.direction == -1 {
-                let min_x = self.army.iter().map(|invader| invader.x).min().unwrap();
+                let min_x = self.army.iter().map(|invader| invader.x).min().unwrap_or(0);
                 if min_x == 0 {
                     self.direction = 1;
                     downward = true;
                 }
             } else {
-                let max_x = self.army.iter().map(|invader| invader.x).max().unwrap();
+                let max_x = self.army.iter().map(|invader| invader.x).max().unwrap_or(0);
                 if max_x == NUM_COLS - 1 {
                     self.direction = -1;
                     downward = true;
@@ -80,19 +83,21 @@ impl Invaders {
     }
 
     pub fn reached_bottom(&self) -> bool {
-        self.army.iter().map(|invader| invader.y).max().unwrap_or(0) == NUM_ROWS - 1
+        self.army.iter().map(|invader| invader.y).max().unwrap_or(0) >= NUM_ROWS - 1
     }
 
-    pub fn kill_invader_at(&mut self, x: usize, y: usize) -> bool {
+    pub fn kill_invader_at(&mut self, x: usize, y: usize) -> u16 {
         if let Some(index) = self
             .army
             .iter()
             .position(|invader| invader.x == x && invader.y == y)
         {
+            let points = self.army[index].points;
             self.army.remove(index);
-            return true;
+            return points;
         }
-        false
+
+        0
     }
 }
 
